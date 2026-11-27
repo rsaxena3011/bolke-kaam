@@ -1,0 +1,27 @@
+# BolKe Kaam — Round 2 scaffold
+# C193 Scaler x Wispr Flow Hackathon
+# Organiser rule (Round 2 mail): "Build on the Docker Compose template
+# from day one. If `docker compose up` doesn't start your app, your
+# submission isn't scored."
+# Run: docker compose up --build
+# App: http://localhost:8080
+# NOTE: Docker is not installed on the build VM, so the boot was NOT
+# executed here. The compose file is YAML-validated; verify the boot on
+# a machine with Docker before claiming it works.
+
+services:
+  app:
+    image: nginx:1.27-alpine
+    container_name: bolke-kaam-app
+    ports:
+      - "8080:80"
+    volumes:
+      - ./:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: "no"
