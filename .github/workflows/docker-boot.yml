@@ -1,0 +1,29 @@
+# Verifies the Round 2 filing requirement: the app boots from a clean
+# clone with `docker compose up` and serves the ledger on port 8080.
+name: docker-boot
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot the app
+        run: docker compose up -d --build
+      - name: Wait for the app to answer
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/ -o /tmp/index.html; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:8080/ -o /tmp/index.html
+          grep -q "BolKe Kaam" /tmp/index.html
+          grep -q "ledger-table" /tmp/index.html
+          echo "Boot OK: HTTP 200, app markup served"
+      - name: Tear down
+        if: always()
+        run: docker compose down
