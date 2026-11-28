@@ -1,4 +1,4 @@
-# BolKe Kaam — Round 2 scaffold
+# BolKe Kaam — Round 2 build
 # C193 Scaler x Wispr Flow Hackathon
 # Organiser rule (Round 2 mail): "Build on the Docker Compose template
 # from day one. If `docker compose up` doesn't start your app, your
@@ -12,7 +12,6 @@
 services:
   app:
     image: nginx:1.27-alpine
-    container_name: bolke-kaam-app
     ports:
       - "8080:80"
     volumes:
