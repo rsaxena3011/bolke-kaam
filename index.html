@@ -1,0 +1,1866 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BolKe Kaam — run your shop by speaking</title>
+<style>
+  :root { --ink:#1a1a1a; --mut:#555; --line:#ddd; --ok:#0a6b2d; --warn:#8a5a00;
+          --bad:#a00; --card:#fafafa; --accent:#0b5cad; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+         max-width: 680px; margin: 0 auto; padding: 1rem 1rem 3rem;
+         color: var(--ink); line-height: 1.5; }
+  h1 { font-size: 1.7rem; margin: 0.2rem 0 0; }
+  .tagline { color: var(--mut); margin: 0.2rem 0 1rem; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 1rem;
+          background: #fff; margin: 0.8rem 0; }
+  .card h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
+  .mic { display: block; width: 100%; font-size: 1.25rem; padding: 1rem;
+         border-radius: 999px; border: 2px solid var(--accent);
+         background: var(--accent); color: #fff; cursor: pointer; }
+  .mic.listening { background: #c00; border-color: #c00; }
+  .mic:disabled { background: #888; border-color: #888; cursor: not-allowed; }
+  .status { margin: 0.6rem 0; padding: 0.7rem 0.9rem; border-radius: 8px;
+            background: var(--card); border: 1px solid var(--line); min-height: 2.6em; }
+  .status.err { border-color: var(--bad); color: var(--bad); background: #fff5f5; }
+  .status.ok { border-color: var(--ok); color: var(--ok); background: #f0faf2; }
+  .heard { font-style: italic; color: var(--mut); }
+  .pill { display: inline-block; background: #fff3cd; border: 1px solid #e0b93c;
+          border-radius: 999px; padding: 0.1rem 0.6rem; font-size: 0.9rem; margin: 0.2rem 0; }
+  .draft { background: #f2f7ff; border-color: var(--accent); }
+  .draft .amt { font-size: 1.3rem; font-weight: 700; }
+  .row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6rem; }
+  button { font-size: 1rem; padding: 0.6rem 1.1rem; border-radius: 8px;
+           border: 1px solid #888; background: #eee; cursor: pointer; }
+  button.primary { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button.danger { background: #fff; border-color: var(--bad); color: var(--bad); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 0.35rem 0.3rem; border-bottom: 1px solid #eee; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .events { font-size: 0.92rem; }
+  .events li { margin: 0.25rem 0; }
+  .undo-btn { font-size: 0.85rem; padding: 0.2rem 0.6rem; margin-left: 0.4rem; }
+  label { display: block; margin: 0.4rem 0 0.1rem; font-weight: 600; }
+  input, select { width: 100%; font-size: 1rem; padding: 0.5rem;
+                  border: 1px solid #888; border-radius: 6px; }
+  .muted { color: var(--mut); font-size: 0.9rem; }
+  .banner { background: #fff3cd; border: 1px solid #e0b93c; border-radius: 8px;
+            padding: 0.7rem 0.9rem; margin: 0.8rem 0; display: none; }
+  footer { margin-top: 2rem; color: #777; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+  <h1>BolKe Kaam</h1>
+  <p class="tagline">Run your shop by speaking. Speak in Hindi or Hinglish —
+  the app turns speech into a proposed ledger action and reads it back
+  before anything is saved. Nothing is saved silently.</p>
+
+  <div class="banner" id="readonly-banner" role="alert">
+    Another tab is using this ledger. This tab is read-only — open the
+    ledger in one tab only.
+  </div>
+
+  <button class="mic" id="mic-btn" type="button">🎙 Tap to speak</button>
+  <p class="muted" id="mic-state">Tap the mic and speak (Hindi / Hinglish).</p>
+  <p class="muted">Tap to start listening, tap again to stop. 3 seconds of
+  silence stops capture. Works in Chrome with microphone permission.
+  If speech is unavailable, use the typed form below.</p>
+
+  <div class="status" id="status" aria-live="polite">Ready. Tap the mic and speak.</div>
+  <p class="heard" id="heard" aria-live="polite"></p>
+  <div id="audit"></div>
+
+  <section class="card draft" id="draft-card" hidden>
+    <h2 id="draft-title">Draft — nothing saved yet</h2>
+    <div id="draft-body"></div>
+    <div class="row" id="draft-actions"></div>
+  </section>
+
+  <section class="card" id="clarify-card" hidden>
+    <h2>One question</h2>
+    <div id="clarify-body"></div>
+    <div class="row" id="clarify-actions"></div>
+  </section>
+
+  <section class="card">
+    <h2>Ledger — demo data (fictional customers only)</h2>
+    <table id="ledger-table">
+      <thead><tr><th>Customer</th><th class="num">Balance</th><th>Last receipt</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="muted">Balances are derived by replaying the event log in
+    receipt order. Receipts start at R-1042.</p>
+  </section>
+
+  <section class="card">
+    <h2>Receipts</h2>
+    <ul class="events" id="events-list"></ul>
+    <p class="muted" id="events-empty">No entries yet.</p>
+  </section>
+
+  <section class="card">
+    <h2>Typed fallback</h2>
+    <p class="muted">Use this when the mic or speech recognition is
+    unavailable. Typed fields count as confidence 1.0. This is a
+    fallback, not a substitute for the live voice demonstration.</p>
+    <form id="typed-form">
+      <label for="typed-customer">Customer</label>
+      <select id="typed-customer"></select>
+      <label for="typed-action">Action</label>
+      <select id="typed-action">
+        <option value="ADD_CREDIT">Add credit (udhaar jodo)</option>
+        <option value="RECORD_REPAYMENT">Record repayment (jama karo)</option>
+        <option value="GET_BALANCE">Check balance</option>
+      </select>
+      <label for="typed-amount">Amount (₹)</label>
+      <input id="typed-amount" inputmode="decimal" placeholder="e.g. 150" autocomplete="off">
+      <div class="row">
+        <button type="submit" class="primary">Propose</button>
+        <button type="button" id="typed-cancel">Cancel draft</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Reset demo</h2>
+    <p class="muted">Restores the four seeded customers and the receipt
+    counter to R-1042. Every demo take and every test starts from Reset.</p>
+    <button type="button" id="reset-btn" class="danger">Reset ledger</button>
+    <div id="reset-confirm" class="card" hidden>
+      <p>Reset the ledger to the demo seeds? All saved entries go away.</p>
+      <div class="row">
+        <button type="button" id="reset-yes" class="danger">Yes, reset</button>
+        <button type="button" id="reset-no">No, keep it</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p class="muted" id="storage-note"></p>
+    C193 Scaler × Wispr Flow Hackathon, Round 2 · Solo entry ·
+    <a href="https://github.com/rsaxena3011/bolke-kaam">github.com/rsaxena3011/bolke-kaam</a><br>
+    Local-first: the ledger lives only in this browser (localStorage).
+    No account, no cloud sync, no payments, no messages.
+  </footer>
+
+<script>
+'use strict';
+/* =====================================================================
+   BolKe Kaam — single-file voice-first kirana ledger.
+   Pure core (parser, ledger, state machine, timers, undo) is exposed
+   as globalThis.BolKeKaam so the shipped code is exactly what the
+   Node test harness exercises: tests extract this <script> block and
+   run it in a vm context with localStorage / clock shims.
+   Browser-only initialisation (mic, speech, DOM) is guarded behind
+   `typeof window !== 'undefined'` and `typeof document !== 'undefined'`.
+   ===================================================================== */
+
+var BolKeKaam = (function () {
+  /* ---------------- constants: seeds, vocabulary ---------------- */
+  var LEDGER_KEY = 'bolke_kaam_ledger_v1';
+  var FIRST_RECEIPT = 1042;
+  var SEEDS = [
+    { id: 'C-101', name: 'Ramesh Sharma', father: 'Mohan', openingPaise: 120000 },
+    { id: 'C-102', name: 'Ramesh Verma', father: 'Suresh', openingPaise: 40000 },
+    { id: 'C-103', name: 'Sita Devi', father: '', openingPaise: 0 },
+    { id: 'C-104', name: 'Meena Devi', father: '', openingPaise: 0 }
+  ];
+  var CONFIRM_WORDS = ['haan', 'theek hai', 'theek', 'kar do', 'kardo', 'yes', 'save karo'];
+  var PIVOTS = ['nahi nahi', 'nahi', 'galat', 'galti se', 'sorry', 'matlab'];
+  var CONNECTORS = [' aur ', ' phir ', ' uske baad ', ' and ', ' ke baad ', ' phir se '];
+  var CREDIT_CUES = ['udhaar', 'jodo', 'jodna', 'likh do', 'likh', 'add', 'credit', 'udhar'];
+  var REPAY_CUES = ['jama', 'jama kar', 'jama karo', 'diye', 'de diye', 'wapas', 'wapis',
+                    'repayment', 'repay', 'purane udhaar'];
+  var BALANCE_CUES = ['balance', 'kitna hai', 'kitna', 'batao', 'check karo', 'balance kitna'];
+  var DEVA_DIGITS = { '०': '0', '१': '1', '२': '2', '३': '3', '४': '4',
+                      '५': '5', '६': '6', '७': '7', '८': '8', '९': '9' };
+  var WORD_NUMS = { 'ek': 1, 'do': 2, 'teen': 3, 'chaar': 4, 'paanch': 5, 'chhe': 6,
+    'chhah': 6, 'saat': 7, 'aath': 8, 'nau': 9, 'das': 10, 'gyarah': 11, 'barah': 12,
+    'terah': 13, 'chaudah': 14, 'pandrah': 15, 'solah': 16, 'satrah': 17, 'atharah': 18,
+    'unnees': 19, 'bees': 20, 'ikkyas': 21, 'baees': 22, 'teees': 23, 'chaubees': 24,
+    'pachchees': 25, 'chhabbees': 26, 'sattaees': 27, 'atthaees': 28, 'untaees': 29,
+    'tees': 30, 'chalees': 40, 'pachaas': 50, 'saath': 60, 'sattar': 70, 'assi': 80,
+    'nabbe': 90, 'sau': 100, 'hazaar': 1000, 'lakh': 100000 };
+
+  /* ---------------- money: integer paise ---------------- */
+  function parseRupeesToPaise(text) {
+    // Returns integer paise, or null when the text is not a whole-paise amount.
+    if (text === null || text === undefined) return null;
+    var s = String(text).trim().replace(/[₹,\s]/g, '');
+    if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+    var parts = s.split('.');
+    var rupees = parseInt(parts[0], 10);
+    var paise = parts.length > 1 ? parseInt((parts[1] + '0').slice(0, 2), 10) : 0;
+    return rupees * 100 + paise;
+  }
+  function fmtPaise(paise) {
+    var neg = paise < 0;
+    var abs = Math.abs(paise);
+    var rupees = Math.floor(abs / 100);
+    var str = rupees.toLocaleString('en-IN');
+    return (neg ? '-₹' : '₹') + str;
+  }
+  function fmtRupeesWord(paise) {
+    // Spoken form: paise are whole rupees in this app (amounts are whole ₹).
+    // Digits with en-IN grouping, matching the V18 readback formats
+    // ("Balance 1,700 rupay hoga. Save karoon?").
+    return Math.round(paise / 100).toLocaleString('en-IN');
+  }
+
+  /* ---------------- text normalisation ---------------- */
+  function normaliseTranscript(text) {
+    var s = String(text || '').toLowerCase();
+    s = s.replace(/[०-९]/g, function (ch) { return DEVA_DIGITS[ch]; });
+    s = s.replace(/[.,;:!?—–]/g, ' ');
+    s = s.replace(/₹/g, ' ');
+    s = s.replace(/\s+/g, ' ').trim();
+    return s;
+  }
+  function wordsToNumber(words) {
+    // Bounded Hindi/Hinglish number-word reader: 1-99, sau, hazaar, lakh,
+    // plus dedh sau (150), dhai sau (250), sawa sau (125). Returns null if
+    // the words do not form a number.
+    var ws = words.trim().split(/\s+/);
+    if (ws.length === 0) return null;
+    if (ws[0] === 'dedh' && ws[1] === 'sau') return 150;
+    if (ws[0] === 'dhai' && ws[1] === 'sau') return 250;
+    if (ws[0] === 'sawa' && ws[1] === 'sau') return 125;
+    var total = 0, cur = 0, seen = false;
+    for (var i = 0; i < ws.length; i++) {
+      var w = ws[i];
+      if (w === 'sau' || w === 'hazaar' || w === 'lakh') {
+        var mult = WORD_NUMS[w];
+        cur = (cur === 0 ? 1 : cur) * mult;
+        if (mult >= 1000) { total += cur; cur = 0; }
+        seen = true;
+      } else if (WORD_NUMS[w] !== undefined && WORD_NUMS[w] < 100) {
+        cur += WORD_NUMS[w];
+        seen = true;
+      } else {
+        return null;
+      }
+    }
+    if (!seen) return null;
+    return total + cur;
+  }
+  function extractNumbers(norm) {
+    // Returns [{ value (rupees), index, raw }] for digit runs and for
+    // recognised number-word runs, in spoken order.
+    // The imperative "do" in "likh do" / "kar do" / "jod do" is NOT the
+    // number 2: blank those phrases before word scanning, so
+    // "500 udhaar likh do" yields 500, not 2. ("Do sau" still parses as 200.)
+    var numNorm = norm.replace(/\blikh do\b/g, 'likh')
+                      .replace(/\bkar do\b/g, 'kar')
+                      .replace(/\bjod do\b/g, 'jod');
+    var out = [];
+    var re = /\d+/g, m;
+    while ((m = re.exec(numNorm)) !== null) {
+      out.push({ value: parseInt(m[0], 10), index: m.index, raw: m[0], kind: 'digit' });
+    }
+    // Number words: scan word windows of up to 3 words. Token positions
+    // come from one regex pass over numNorm, so digit and word indices
+    // share a single coordinate system and repeated words sort correctly.
+    var tokenRe = /\S+/g, tok;
+    var tokens = [];
+    while ((tok = tokenRe.exec(numNorm)) !== null) {
+      tokens.push({ text: tok[0], index: tok.index });
+    }
+    for (var i = 0; i < tokens.length; i++) {
+      var hit = null, len = 0;
+      for (var L = 3; L >= 1; L--) {
+        if (i + L > tokens.length) continue;
+        var slice = tokens.slice(i, i + L).map(function (t) { return t.text; }).join(' ');
+        var v = wordsToNumber(slice);
+        if (v !== null && !/^\d+$/.test(slice)) { hit = v; len = L; break; }
+      }
+      if (hit !== null) {
+        out.push({ value: hit, index: tokens[i].index,
+                   raw: tokens.slice(i, i + len).map(function (t) { return t.text; }).join(' '),
+                   kind: 'word' });
+        i += len - 1;
+      }
+    }
+    out.sort(function (a, b) { return a.index - b.index; });
+    return out;
+  }
+
+  /* ---------------- storage ---------------- */
+  function freshLedger() {
+    return {
+      version: 1,
+      nextReceiptNum: FIRST_RECEIPT,
+      customers: SEEDS.map(function (s) {
+        return { id: s.id, name: s.name, father: s.father, openingPaise: s.openingPaise };
+      }),
+      events: []
+    };
+  }
+  function loadLedger(storage) {
+    try {
+      var raw = storage.getItem(LEDGER_KEY);
+      if (!raw) return freshLedger();
+      var data = JSON.parse(raw);
+      if (!data || data.version !== 1 || !Array.isArray(data.customers) ||
+          !Array.isArray(data.events) || typeof data.nextReceiptNum !== 'number' ||
+          !isFinite(data.nextReceiptNum) ||
+          Math.floor(data.nextReceiptNum) !== data.nextReceiptNum ||
+          data.nextReceiptNum < FIRST_RECEIPT) {
+        return freshLedger();
+      }
+      // Validate every customer's shape too: a stored customer missing
+      // openingPaise would load an undefined balance ("NaN rupay").
+      for (var ci = 0; ci < data.customers.length; ci++) {
+        var cu = data.customers[ci];
+        if (!cu || typeof cu.id !== 'string' || typeof cu.name !== 'string' ||
+            typeof cu.openingPaise !== 'number' || !isFinite(cu.openingPaise)) {
+          return freshLedger();
+        }
+      }
+      // Validate every event's numeric fields; a hand-edited or corrupt
+      // stored ledger must fall back to seeds, never load NaN balances.
+      for (var i = 0; i < data.events.length; i++) {
+        var ev = data.events[i];
+        if (!ev || typeof ev.signed_delta_paise !== 'number' ||
+            !isFinite(ev.signed_delta_paise) ||
+            typeof ev.balance_before !== 'number' || !isFinite(ev.balance_before) ||
+            typeof ev.balance_after !== 'number' || !isFinite(ev.balance_after) ||
+            typeof ev.receipt_id !== 'string' || typeof ev.customer_id !== 'string') {
+          return freshLedger();
+        }
+      }
+      return data;
+    } catch (e) { return freshLedger(); }
+  }
+  function saveLedger(storage, ledger) {
+    storage.setItem(LEDGER_KEY, JSON.stringify(ledger));
+  }
+  function balanceOf(ledger, customerId) {
+    var c = null;
+    for (var i = 0; i < ledger.customers.length; i++) {
+      if (ledger.customers[i].id === customerId) { c = ledger.customers[i]; break; }
+    }
+    if (!c) return null;
+    var bal = c.openingPaise;
+    for (var j = 0; j < ledger.events.length; j++) {
+      var ev = ledger.events[j];
+      if (ev.customer_id === customerId) bal += ev.signed_delta_paise;
+    }
+    return bal;
+  }
+  function findCustomer(ledger, id) {
+    for (var i = 0; i < ledger.customers.length; i++) {
+      if (ledger.customers[i].id === id) return ledger.customers[i];
+    }
+    return null;
+  }
+  function receiptId(num) { return 'R-' + num; }
+
+  /* ---------------- name resolution ---------------- */
+  function resolveName(ledger, norm) {
+    // Returns { status: 'exact', customer } | { status: 'ambiguous', options }
+    //         | { status: 'none' }. Unique exact token/prefix match is exact.
+    var matches = [];
+    for (var i = 0; i < ledger.customers.length; i++) {
+      var c = ledger.customers[i];
+      var full = c.name.toLowerCase();
+      var first = full.split(' ')[0];
+      var last = full.split(' ')[1] || '';
+      var fullHit = norm.indexOf(full) !== -1;
+      var firstHit = new RegExp('\\b' + first + '\\b').test(norm);
+      var lastHit = last && new RegExp('\\b' + last + '\\b').test(norm);
+      if (fullHit || (firstHit && lastHit)) {
+        return { status: 'exact', customer: c };
+      }
+      if (firstHit) matches.push(c);
+    }
+    if (matches.length === 1) return { status: 'exact', customer: matches[0] };
+    if (matches.length > 1) return { status: 'ambiguous', options: matches };
+    // Prefix match on first name (e.g. "Rame" for Ramesh is not accepted;
+    // only a full first-name token counts, per the exact-match rule).
+    return { status: 'none' };
+  }
+
+  /* ---------------- parser ---------------- */
+  function splitPivot(norm) {
+    // Repair pivots: the segment after the LAST pivot supersedes values
+    // before it. Returns { base, correction, hadPivot, pivotWord } where
+    // `correction` is the post-pivot text ('' when nothing follows).
+    var best = -1, word = null;
+    for (var i = 0; i < PIVOTS.length; i++) {
+      var p = PIVOTS[i];
+      var idx = norm.lastIndexOf(' ' + p + ' ');
+      if (idx === -1 && norm.indexOf(p + ' ') === 0) idx = 0;
+      if (idx === -1) {
+        // Pivot at the very end ("... nahi") counts as a pivot with no replacement.
+        if (norm === p || norm.lastIndexOf(' ' + p) === norm.length - p.length - 1) {
+          idx = norm.length - p.length - 1;
+        }
+      }
+      if (idx > best) { best = idx; word = p; }
+    }
+    if (best === -1) return { base: norm, correction: '', hadPivot: false, pivotWord: null };
+    var after = norm.slice(best + word.length).replace(/^[\s,]+/, '').trim();
+    var before = norm.slice(0, best).trim();
+    return { base: before, correction: after, hadPivot: true, pivotWord: word };
+  }
+  function splitCompound(norm) {
+    var parts = [norm];
+    for (var i = 0; i < CONNECTORS.length; i++) {
+      var next = [];
+      for (var j = 0; j < parts.length; j++) {
+        var bits = parts[j].split(CONNECTORS[i]);
+        for (var k = 0; k < bits.length; k++) next.push(bits[k]);
+      }
+      parts = next;
+    }
+    return parts.map(function (s) { return s.trim(); }).filter(function (s) { return s.length > 0; });
+  }
+  function detectSale(seg) {
+    // "12 packet diye, 220 per packet" / "barah packet diye, do sau bees
+    // per packet" — quantities and unit prices may be digits or Hindi
+    // number words. The first number is the quantity; the number attached
+    // to "per packet" is the unit price.
+    if (seg.indexOf('packet') === -1) return null;
+    var nums = extractNumbers(seg);
+    if (nums.length === 0) return null;
+    var qty = nums[0].value;
+    var unit = null;
+    var perIdx = seg.indexOf('per packet');
+    if (perIdx === -1) perIdx = seg.indexOf('prati packet');
+    if (perIdx !== -1) {
+      // The unit price is the last number before "per packet".
+      for (var i = nums.length - 1; i >= 0; i--) {
+        if (nums[i].index < perIdx) { unit = nums[i].value; break; }
+      }
+    }
+    if (unit === null && nums.length > 1) unit = nums[nums.length - 1].value;
+    if (unit === null) return { qty: qty, unitPaise: null, missing: 'unit price' };
+    return { qty: qty, unitPaise: unit * 100, amountPaise: qty * unit * 100, missing: null };
+  }
+  var CREDIT_VERBS = ['jodo', 'jodna', 'likh do', 'likh', 'add karo'];
+  var REPAY_VERBS = ['diye', 'de diye', 'jama', 'chukaye', 'chukaya', 'wapas', 'wapis'];
+  function detectAction(seg) {
+    var hasCredit = false, hasRepay = false, hasBalance = false;
+    var creditVerb = false, repayVerb = false;
+    for (var i = 0; i < CREDIT_VERBS.length; i++) if (seg.indexOf(CREDIT_VERBS[i]) !== -1) creditVerb = true;
+    for (var j = 0; j < REPAY_VERBS.length; j++) if (seg.indexOf(REPAY_VERBS[j]) !== -1) repayVerb = true;
+    for (var k = 0; k < CREDIT_CUES.length; k++) if (seg.indexOf(CREDIT_CUES[k]) !== -1) hasCredit = true;
+    for (var l = 0; l < REPAY_CUES.length; l++) if (seg.indexOf(REPAY_CUES[l]) !== -1) hasRepay = true;
+    for (var m = 0; m < BALANCE_CUES.length; m++) if (seg.indexOf(BALANCE_CUES[m]) !== -1) hasBalance = true;
+    // Verbs decide first: "purane udhaar ke diye" is a repayment even
+    // though it contains the word "udhaar". Noun cues decide only when no
+    // verb fires on either side.
+    if (creditVerb && !repayVerb) hasRepay = false;
+    if (repayVerb && !creditVerb) hasCredit = false;
+    return { credit: hasCredit, repay: hasRepay, balance: hasBalance };
+  }
+  function parseOperation(ledger, seg, confidence) {
+    // Parses ONE operation segment. Returns an op object or a need object.
+    var sale = detectSale(seg);
+    var acts = detectAction(seg);
+    var nameRes = resolveName(ledger, seg);
+    var nums = extractNumbers(seg);
+    var op = { seg: seg, confidence: confidence == null ? 0 : confidence, _nums: nums };
+    if (sale) {
+      op.action = 'SALE';
+      op.qty = sale.qty;
+      if (!sale.missing) { op.amountPaise = sale.amountPaise; op.unitPaise = sale.unitPaise; }
+    } else if (acts.balance && !acts.credit && !acts.repay) {
+      op.action = 'GET_BALANCE';
+    } else if (acts.repay && !acts.credit) {
+      op.action = 'RECORD_REPAYMENT';
+    } else if (acts.credit && !acts.repay) {
+      op.action = 'ADD_CREDIT';
+    } else if (acts.credit && acts.repay) {
+      op.action = null; op.need = 'direction';
+    } else {
+      op.action = null; op.need = 'action';
+    }
+    if (nameRes.status === 'exact') { op.customerId = nameRes.customer.id; }
+    else if (nameRes.status === 'ambiguous') { op.need = op.need || 'customer'; op.options = nameRes.options; }
+    else { op.customerId = null; }
+    // Needs, in priority order: customer before unit price before amount.
+    // (A SALE with an ambiguous customer asks who first, then the price.)
+    if (sale && sale.missing && !op.need) { op.need = 'unit price'; op.qtyKnown = sale.qty; }
+    if (op.action === 'ADD_CREDIT' || op.action === 'RECORD_REPAYMENT') {
+      if (nums.length > 0) { op.amountPaise = nums[nums.length - 1].value * 100; }
+      else if (!op.need) { op.need = 'amount'; }
+    }
+    return op;
+  }
+  function parseTranscript(ledger, text, confidence) {
+    // Full-transcript parse. Returns { ops: [...], audit: null | {from, to} }.
+    var norm = normaliseTranscript(text);
+    var piv = splitPivot(norm);
+    var audit = null;
+    var barePivot = false;
+    var effective = norm;
+    if (piv.hadPivot) {
+      var beforeNums = extractNumbers(piv.base);
+      var afterNums = extractNumbers(piv.correction);
+      if (afterNums.length > 0 && beforeNums.length > 0) {
+        audit = { from: beforeNums[beforeNums.length - 1].value,
+                  to: afterNums[afterNums.length - 1].value };
+        // Parse the BASE ("Meena ... 120 jodo"); the corrected amount
+        // overrides the base amount on the first op, below.
+        effective = piv.base;
+      } else if (afterNums.length === 0 && resolveName(ledger, piv.correction).status === 'none') {
+        // Bare pivot at the end ("... nahi"): the user retracted the
+        // value and offered no replacement — no numbers, no new name.
+        // (The pivot split can leave a stray fragment like "i" from
+        // "nahi", so the test is "no numbers and no name", not an
+        // empty correction.) V18: route to CLARIFYING/CANCELLED,
+        // never a guess — so this parses to no ops at all; the caller
+        // asks what to do.
+        barePivot = true;
+      } else {
+        effective = piv.base + ' ' + piv.correction;
+      }
+    }
+    var segments = barePivot ? [] : splitCompound(effective);
+    var ops = [];
+    for (var i = 0; i < segments.length; i++) {
+      ops.push(parseOperation(ledger, segments[i], confidence));
+    }
+    // Inline correction ("120 jodo — nahi, 150"): the base was parsed and
+    // the corrected amount overrides the base amount on the first op.
+    // The audit rides on the op either way, so a late-resolved action
+    // (direction/action clarification) still corrects to the new amount.
+    if (audit && ops.length > 0) {
+      ops[0]._audit = audit;
+      if (ops[0].action === 'ADD_CREDIT' || ops[0].action === 'RECORD_REPAYMENT') {
+        ops[0].amountPaise = audit.to * 100;
+      }
+    }
+    // Subject carry-over: an op with no resolved customer inherits the
+    // previous op's resolved customer.
+    var lastCustomer = null;
+    for (var j = 0; j < ops.length; j++) {
+      if (ops[j].customerId) { lastCustomer = ops[j].customerId; }
+      else if (lastCustomer && !ops[j].need) { ops[j].customerId = lastCustomer; ops[j].carriedSubject = true; }
+    }
+    return { ops: ops, audit: audit, norm: norm, barePivot: barePivot };
+  }
+
+  /* ---------------- undo eligibility (pure) ---------------- */
+  var DAY_MS = 24 * 3600 * 1000;
+  function isUndoEligible(ledger, receiptId, nowMs) {
+    var ev = null;
+    for (var i = 0; i < ledger.events.length; i++) {
+      if (ledger.events[i].receipt_id === receiptId) { ev = ledger.events[i]; break; }
+    }
+    if (!ev || ev.type !== 'TRANSACTION') return { ok: false, reason: 'not a transaction receipt' };
+    for (var j = 0; j < ledger.events.length; j++) {
+      if (ledger.events[j].type === 'REVERSAL' && ledger.events[j].original_receipt_id === receiptId) {
+        return { ok: false, reason: 'already reversed' };
+      }
+    }
+    if (nowMs - ev.timestamp_ms > DAY_MS) return { ok: false, reason: 'expired' };
+    return { ok: true, event: ev };
+  }
+  function undoPreview(ledger, rid, nowMs) {
+    var chk = isUndoEligible(ledger, rid, nowMs);
+    if (!chk.ok) return { ok: false, reason: chk.reason };
+    var ev = chk.event;
+    var before = balanceOf(ledger, ev.customer_id);
+    var after = before - ev.signed_delta_paise;
+    if (after < 0) return { ok: false, reason: 'negative balance' };
+    return { ok: true, event: ev, before: before, after: after,
+             candidate: receiptId(ledger.nextReceiptNum) };
+  }
+
+  /* ---------------- readback text ---------------- */
+  function displayName(ledger, customerId) {
+    var c = findCustomer(ledger, customerId);
+    if (!c) return '';
+    var base = c.name;
+    // Disambiguator where two customers share a first name.
+    var first = c.name.split(' ')[0];
+    var shared = 0;
+    for (var i = 0; i < ledger.customers.length; i++) {
+      if (ledger.customers[i].name.split(' ')[0] === first) shared++;
+    }
+    if (shared > 1 && c.father) base += ', beta ' + c.father;
+    return base;
+  }
+  function readbackFor(ledger, draft) {
+    // V18 verbatim formats:
+    // - ADD_CREDIT first readback: "...Balance 1,700 rupay hoga." (no prompt).
+    // - Correction readback: same, ending "Save karoon?".
+    // - RECORD_REPAYMENT template: "{customer}: {amount} rupay jama;
+    //   balance {new_balance}. Save karoon?"
+    // - Undo preview carries balances before AND after.
+    var name = displayName(ledger, draft.customerId);
+    if (draft.kind === 'undo') {
+      return 'Undo ' + draft.originalReceiptId + ': ' + name + ' ke khaate se ' +
+        fmtRupeesWord(Math.abs(draft.amountPaise)) + ' rupay wapas honge. Balance ' +
+        fmtRupeesWord(draft.balanceBefore) + ' se ' +
+        fmtRupeesWord(draft.balanceAfter) + ' rupay hoga. Receipt ' +
+        draft.candidateReceipt + ' milega. Save karoon?';
+    }
+    if (draft.action === 'SALE') {
+      return name + ': ' + draft.qty + ' packet, ' + fmtRupeesWord(draft.unitPaise) +
+        ' rupay prati packet, kul ' + fmtRupeesWord(draft.amountPaise) +
+        ' rupay udhaar jodna hai. Balance ' + fmtRupeesWord(draft.balanceAfter) +
+        ' rupay hoga. Save karoon?';
+    }
+    if (draft.action === 'RECORD_REPAYMENT') {
+      return name + ': ' + fmtRupeesWord(draft.amountPaise) +
+        ' rupay jama; balance ' + fmtRupeesWord(draft.balanceAfter) +
+        ' rupay. Save karoon?';
+    }
+    var credit = name + ': ' + fmtRupeesWord(draft.amountPaise) +
+      ' rupay udhaar jodna hai. Balance ' + fmtRupeesWord(draft.balanceAfter) +
+      ' rupay hoga.';
+    return draft.audit ? credit + ' Save karoon?' : credit;
+  }
+
+  /* ---------------- the app ---------------- */
+  function realClock() {
+    return { now: function () { return Date.now(); },
+             setTimeout: function (fn, ms) { return setTimeout(fn, ms); },
+             clearTimeout: function (id) { clearTimeout(id); } };
+  }
+  function createApp(opts) {
+    opts = opts || {};
+    var storage = opts.storage || (typeof window !== 'undefined' && window.localStorage) || null;
+    if (!storage) {
+      var mem = {};
+      storage = { getItem: function (k) { return mem.hasOwnProperty(k) ? mem[k] : null; },
+                  setItem: function (k, v) { mem[k] = String(v); },
+                  removeItem: function (k) { delete mem[k]; } };
+    }
+    var clock = opts.clock || realClock();
+    var speakFn = opts.speak || null; // (text, onEnd) or null = display only
+    var onUpdate = opts.onUpdate || function () {};
+    var channelFactory = opts.channelFactory || null;
+
+    var ledger = loadLedger(storage);
+    var state = 'IDLE';
+    var draft = null;
+    var pendingOps = [];
+    var clarify = null;
+    var audit = null;
+    var heardText = '';
+    var lastCustomerId = null; // subject carry-over across a compound bundle
+    var statusText = 'Ready. Tap the mic and speak.';
+    var statusKind = '';
+    var spokenLog = [];
+    var timerId = null, timerPhase = null, timerDeadline = 0, timerRemaining = 0;
+    var reminderUsed = false;
+    var readOnly = false;
+
+    /* ----- multi-tab single-writer lock (best effort) ----- */
+    var tabId = 'tab-' + Math.floor(Math.random() * 1e9) + '-' + clock.now();
+    var claimAt = clock.now();
+    var lockChannel = null, heartbeatId = null;
+    function claimLock() {
+      if (!channelFactory) return;
+      try {
+        lockChannel = channelFactory('bolke_kaam_lock');
+        lockChannel.onmessage = function (msg) {
+          if (!msg || msg.tabId === tabId) return;
+          if (msg.type === 'lock-claim') {
+            if (readOnly) return;
+            // First claim wins: the earlier claim holds; ties break on
+            // tabId. The holder ignores later claims (it answers
+            // lock-held); only an earlier claim demotes this tab. A new
+            // tab can never yank writership from the tab in use.
+            var otherAt = typeof msg.at === 'number' ? msg.at : 0;
+            if (otherAt < claimAt || (otherAt === claimAt && msg.tabId < tabId)) setReadOnly(true);
+            else lockChannel.postMessage({ type: 'lock-held', tabId: tabId });
+          } else if (msg.type === 'lock-held') {
+            setReadOnly(true);
+          } else if (msg.type === 'lock-query') {
+            if (!readOnly) lockChannel.postMessage({ type: 'lock-held', tabId: tabId });
+          }
+        };
+        lockChannel.postMessage({ type: 'lock-claim', tabId: tabId, at: claimAt });
+        heartbeatId = clock.setTimeout(function heartbeat() {
+          if (lockChannel && !readOnly) lockChannel.postMessage({ type: 'lock-claim', tabId: tabId, at: claimAt });
+          heartbeatId = clock.setTimeout(heartbeat, 5000);
+        }, 5000);
+        // If another tab answers our claim, it holds the lock and we go read-only.
+        clock.setTimeout(function () {
+          if (lockChannel) lockChannel.postMessage({ type: 'lock-query', tabId: tabId });
+        }, 300);
+      } catch (e) { /* lock is best effort; a failed lock never blocks the app */ }
+    }
+    function setReadOnly(v) {
+      if (readOnly === v) return;
+      readOnly = v;
+      if (v) setStatus('Another tab is using this ledger. This tab is read-only.', 'err');
+      emit();
+    }
+
+    /* ----- helpers ----- */
+    function setStatus(text, kind) { statusText = text; statusKind = kind || ''; }
+    function emit() { onUpdate(api); }
+    function speak(text, onEnd) {
+      spokenLog.push(text);
+      if (speakFn) { try { speakFn(text, onEnd || function () {}); return; } catch (e) { /* fall through to display */ } }
+      if (onEnd) onEnd();
+    }
+    function clearTimer() {
+      if (timerId !== null) { clock.clearTimeout(timerId); timerId = null; }
+      timerPhase = null;
+    }
+    function startConfirmTimer(preserveReminder) {
+      clearTimer();
+      if (!preserveReminder) reminderUsed = false;
+      timerPhase = 'first';
+      timerDeadline = clock.now() + 10000;
+      timerId = clock.setTimeout(onFirstExpiry, 10000);
+    }
+    function onFirstExpiry() {
+      timerId = null;
+      // The timer belongs to the readback it was started for: if the draft
+      // is gone or we left AWAIT_CONFIRMATION, the expiry is stale.
+      if (state !== 'AWAIT_CONFIRMATION' || !draft) { timerPhase = null; return; }
+      if (reminderUsed) {
+        // One reminder per draft: a retry timer that reaches expiry again
+        // (e.g. after a failed save) cancels without a second reminder.
+        timerPhase = null;
+        cancelDraftInternal('Time khatam — draft cancel ho gaya. Kuch save nahi hua.');
+        return;
+      }
+      reminderUsed = true;
+      // One reminder per draft, then a second 10s window that starts when
+      // the reminder ENDS (V18), not when it starts speaking.
+      setStatus('Save karoon ya nahi?', '');
+      timerPhase = 'reminder';
+      speak('Save karoon ya nahi?', function () {
+        timerDeadline = clock.now() + 10000;
+        timerId = clock.setTimeout(onSecondExpiry, 10000);
+      });
+      emit();
+    }
+    function onSecondExpiry() {
+      timerId = null;
+      timerPhase = null;
+      if (state !== 'AWAIT_CONFIRMATION' || !draft) return;
+      cancelDraftInternal('Time khatam — draft cancel ho gaya. Kuch save nahi hua.');
+    }
+    function pauseTimer() {
+      if (timerId !== null) {
+        timerRemaining = Math.max(0, timerDeadline - clock.now());
+        clock.clearTimeout(timerId);
+        timerId = null;
+      }
+    }
+    function resumeTimer() {
+      if (!timerPhase || !draft) return;
+      var remaining = timerRemaining > 0 ? timerRemaining : 10000;
+      timerDeadline = clock.now() + remaining;
+      var fn = timerPhase === 'first' ? onFirstExpiry : onSecondExpiry;
+      timerId = clock.setTimeout(fn, remaining);
+    }
+    function persist(nextLedger) {
+      var backup = JSON.stringify(ledger);
+      try {
+        saveLedger(storage, nextLedger);
+        ledger = nextLedger;
+        return { ok: true };
+      } catch (e) {
+        try { ledger = JSON.parse(backup); } catch (e2) { /* keep in-memory state */ }
+        return { ok: false, error: e && e.message ? e.message : 'storage failed' };
+      }
+    }
+    function issueReadback() {
+      draft.audit = audit; // correction suffix lives on the draft readback
+      draft.readbackText = readbackFor(ledger, draft);
+      draft.readbackValid = true;
+      state = 'AWAIT_CONFIRMATION';
+      setStatus(draft.readbackText, '');
+      speak(draft.readbackText, function () { startConfirmTimer(); });
+      // If there is no speech hook, the timer starts at display.
+      if (!speakFn) startConfirmTimer();
+      emit();
+    }
+    function cancelDraftInternal(msg) {
+      clearTimer();
+      draft = null;
+      clarify = null;
+      state = 'CANCELLED';
+      setStatus(msg || 'Draft cancel ho gaya. Kuch save nahi hua.', '');
+      presentNext();
+      emit();
+    }
+    function presentNext() {
+      if (pendingOps.length > 0) {
+        var next = pendingOps.shift();
+        processOp(next);
+        return;
+      }
+      // The bundle is done: subject carry-over lives inside one bundle
+      // only and must not leak into the next utterance.
+      lastCustomerId = null;
+      if (state === 'CANCELLED' || state === 'SAVED') {
+        state = 'IDLE';
+      }
+      emit();
+    }
+
+    /* ----- op processing ----- */
+    function processOp(op) {
+      audit = op._audit || null;
+      // V18 confidence rule: spoken fields below 0.7 (missing = 0) go to
+      // labelled-typed input, never to a readback. Typed input counts as
+      // confidence 1.0 and skips the gate. The gate fires once per op.
+      if (op.seg !== 'typed' && !op._lowConfHandled &&
+          (typeof op.confidence !== 'number' || op.confidence < 0.7)) {
+        op._lowConfHandled = true;
+        clarify = { field: 'lowconf', op: op,
+          question: 'Confidence kam hai (' + (op.confidence == null ? 0 : op.confidence) +
+            '). Suna: "' + op.seg + '". Typed form se confirm karo.',
+          options: [] };
+        state = 'CLARIFYING';
+        setStatus(clarify.question, 'err');
+        emit();
+        return;
+      }
+      // Runtime subject carry-over: an op with no customer inherits the
+      // customer resolved for the previous op (e.g. after a clarification
+      // answered "Sharma", the following sale in the same bundle is his).
+      if (op.customerId == null && !op.need && lastCustomerId) op.customerId = lastCustomerId;
+      if (op.customerId) lastCustomerId = op.customerId;
+      if (!op.action && op.need === 'direction') {
+        var dirAmt = (op._nums && op._nums.length > 0)
+          ? fmtRupeesWord(op._nums[op._nums.length - 1].value * 100) + ' rupay '
+          : '';
+        var dirWho = op.customerId ? displayName(ledger, op.customerId) + ': ' : '';
+        clarify = { field: 'direction', op: op,
+          question: dirWho + dirAmt + 'udhaar jodna hai ya jama karna hai?',
+          options: [{ id: 'ADD_CREDIT', label: 'Udhaar jodo (credit)' },
+                    { id: 'RECORD_REPAYMENT', label: 'Jama karo (repayment)' }] };
+        state = 'CLARIFYING';
+        setStatus(clarify.question, '');
+        emit();
+        return;
+      }
+      if (!op.action && op.need === 'action') {
+        clarify = { field: 'action', op: op,
+          question: 'Kya karna hai — udhaar jodna, jama karna, ya balance dekhna?',
+          options: [{ id: 'ADD_CREDIT', label: 'Udhaar jodo' },
+                    { id: 'RECORD_REPAYMENT', label: 'Jama karo' },
+                    { id: 'GET_BALANCE', label: 'Balance dekho' }] };
+        state = 'CLARIFYING';
+        setStatus(clarify.question, '');
+        emit();
+        return;
+      }
+      if (op.need === 'customer' || (op.customerId == null && !op.need)) {
+        if (op.options && op.options.length > 1) {
+          var q = op.options.map(function (c) {
+            return c.name + ' (beta ' + (c.father || '-') + ', ' + fmtPaise(balanceOf(ledger, c.id)) + ')';
+          }).join(' ya ');
+          clarify = { field: 'customer', op: op, question: q + '?',
+            options: op.options.map(function (c) { return { id: c.id, label: c.name }; }) };
+          state = 'CLARIFYING';
+          setStatus(clarify.question, '');
+          emit();
+          return;
+        }
+        if (op.customerId == null) {
+          clarify = { field: 'customer', op: op,
+            question: 'Kis customer ke liye? Naam bolo — Ramesh Sharma, Ramesh Verma, Sita Devi ya Meena Devi.',
+            options: ledger.customers.map(function (c) { return { id: c.id, label: c.name }; }) };
+          state = 'CLARIFYING';
+          setStatus(clarify.question, '');
+          emit();
+          return;
+        }
+      }
+      if (op.need === 'amount' || op.need === 'unit price') {
+        clarify = { field: op.need === 'unit price' ? 'unitprice' : 'amount', op: op,
+          question: op.need === 'unit price'
+            ? 'Ek packet ka daam kitna hai? (typed amount bharo)'
+            : 'Amount kitna hai? (typed amount bharo)',
+          options: [] };
+        state = 'CLARIFYING';
+        setStatus(clarify.question, '');
+        emit();
+        return;
+      }
+      // Missing-field sweep: an op whose amount was never extracted
+      // (action or customer resolved later via clarification) must never
+      // reach a readback with an undefined amount. Re-derive from the
+      // stored numbers or the inline-correction audit; otherwise ask.
+      if (op.action === 'SALE' && (op.amountPaise == null || !isFinite(op.amountPaise))) {
+        clarify = { field: 'unitprice', op: op,
+          question: 'Ek packet ka daam kitna hai? (typed amount bharo)', options: [] };
+        state = 'CLARIFYING';
+        setStatus(clarify.question, '');
+        emit();
+        return;
+      }
+      if ((op.action === 'ADD_CREDIT' || op.action === 'RECORD_REPAYMENT') &&
+          (op.amountPaise == null || !isFinite(op.amountPaise))) {
+        if (op._audit) { op.amountPaise = op._audit.to * 100; }
+        else if (op._nums && op._nums.length > 0) {
+          op.amountPaise = op._nums[op._nums.length - 1].value * 100;
+        } else {
+          clarify = { field: 'amount', op: op,
+            question: 'Amount kitna hai? (typed amount bharo)', options: [] };
+          state = 'CLARIFYING';
+          setStatus(clarify.question, '');
+          emit();
+          return;
+        }
+      }
+      if (op.action === 'GET_BALANCE') {
+        answerBalance(op.customerId);
+        return;
+      }
+      if (op.action === 'ADD_CREDIT' || op.action === 'RECORD_REPAYMENT' || op.action === 'SALE') {
+        buildDraft(op);
+        return;
+      }
+      // Unknown action with no need recorded: ask.
+      clarify = { field: 'action', op: op,
+        question: 'Samajh nahi aaya. Udhaar jodna, jama karna, ya balance dekhna?',
+        options: [{ id: 'ADD_CREDIT', label: 'Udhaar jodo' },
+                  { id: 'RECORD_REPAYMENT', label: 'Jama karo' },
+                  { id: 'GET_BALANCE', label: 'Balance dekho' }] };
+      state = 'CLARIFYING';
+      setStatus(clarify.question, '');
+      emit();
+    }
+    function answerBalance(customerId) {
+      var bal = balanceOf(ledger, customerId);
+      var text = fmtRupeesWord(bal) + ' rupay'; // V18 test (4) answer
+      setStatus(text, 'ok');
+      speak(text, function () {});
+      state = 'SAVED'; // no event, no receipt; present next or idle
+      presentNext();
+      emit();
+    }
+    function buildDraft(op) {
+      // Defence in depth: never propose a non-finite or non-positive draft.
+      if (op.amountPaise == null || !isFinite(op.amountPaise) || op.amountPaise <= 0) {
+        clarify = { field: 'amount', op: op,
+          question: 'Amount kitna hai? (typed amount bharo)', options: [] };
+        state = 'CLARIFYING';
+        setStatus('Amount saaf nahi hai. Amount kitna hai?', 'err');
+        emit();
+        return;
+      }
+      var before = balanceOf(ledger, op.customerId);
+      var delta = op.action === 'RECORD_REPAYMENT' ? -op.amountPaise : op.amountPaise;
+      var after = before + delta;
+      draft = {
+        kind: 'change', action: op.action, customerId: op.customerId,
+        amountPaise: op.amountPaise, qty: op.qty || null, unitPaise: op.unitPaise || null,
+        balanceBefore: before, balanceAfter: after, readbackValid: false,
+        audit: audit, op: op
+      };
+      if (op.action === 'RECORD_REPAYMENT' && after < 0) {
+        // Overpayment: reject the amount, keep the draft open, ask another.
+        setStatus('Balance sirf ' + fmtPaise(before) + ' hai — ' + fmtPaise(op.amountPaise) +
+          ' jama nahi ho sakta. Koi aur amount bolo ya typed amount bharo.', 'err');
+        clarify = { field: 'amount', op: op,
+          question: 'Balance sirf ' + fmtPaise(before) + ' hai. Kitna jama karna hai?',
+          options: [] };
+        state = 'CLARIFYING';
+        draft.overpayment = true;
+        emit();
+        return;
+      }
+      if (op.amountPaise <= 0) {
+        setStatus('Amount zero ya negative nahi ho sakta. Sahi amount bolo.', 'err');
+        clarify = { field: 'amount', op: op, question: 'Sahi amount kitna hai?', options: [] };
+        state = 'CLARIFYING';
+        emit();
+        return;
+      }
+      issueReadback();
+    }
+
+    /* ----- confirmation / cancellation ----- */
+    function confirm() {
+      if (readOnly) return { ok: false, reason: 'read-only' };
+      if (state !== 'AWAIT_CONFIRMATION' || !draft) return { ok: false, reason: 'nothing to confirm' };
+      if (!draft.readbackValid) {
+        setStatus('Readback badal gaya hai — pehle naya readback suno, phir confirm karo.', 'err');
+        return { ok: false, reason: 'readback invalid' };
+      }
+      // Defence in depth: never persist a non-finite or non-positive draft.
+      if (draft.kind === 'change' &&
+          (draft.amountPaise == null || !isFinite(draft.amountPaise) || draft.amountPaise <= 0)) {
+        setStatus('Amount saaf nahi hai — draft save nahi hoga. Amount dobara bolo.', 'err');
+        return { ok: false, reason: 'invalid amount' };
+      }
+      clearTimer();
+      if (draft.kind === 'undo') return confirmUndo();
+      var before = balanceOf(ledger, draft.customerId);
+      var delta = draft.action === 'RECORD_REPAYMENT' ? -draft.amountPaise : draft.amountPaise;
+      if (draft.action === 'RECORD_REPAYMENT' && before + delta < 0) {
+        setStatus('Balance badal gaya — ab jama nahi ho sakta. Draft khula hai, naya amount bolo.', 'err');
+        startConfirmTimer(true); // keep the one-reminder budget
+        return { ok: false, reason: 'overpayment' };
+      }
+      var next = JSON.parse(JSON.stringify(ledger));
+      var rid = receiptId(next.nextReceiptNum);
+      var ev = {
+        type: 'TRANSACTION', customer_id: draft.customerId, signed_delta_paise: delta,
+        balance_before: before, balance_after: before + delta,
+        receipt_id: rid, timestamp_ms: clock.now(),
+        timestamp: new Date(clock.now()).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+      };
+      // SALE events keep qty + unit price so the receipt can show
+      // "12 packets × ₹220" instead of just the total.
+      if (draft.action === 'SALE') { ev.qty = draft.qty; ev.unit_paise = draft.unitPaise; }
+      next.events.push(ev);
+      next.nextReceiptNum += 1;
+      var saved = persist(next);
+      if (!saved.ok) {
+        setStatus('Save nahi ho paya (' + saved.error + '). Draft khula hai — dobara confirm karo.', 'err');
+        startConfirmTimer(true); // keep the one-reminder budget
+        return { ok: false, reason: 'storage failed' };
+      }
+      var text = 'Saved. ' + rid + '.';
+      state = 'SAVED';
+      draft = null;
+      setStatus(text, 'ok');
+      speak(text, function () {});
+      presentNext();
+      emit();
+      return { ok: true, receipt: rid };
+    }
+    function confirmUndo() {
+      var chk = undoPreview(ledger, draft.originalReceiptId, clock.now());
+      if (!chk.ok) {
+        var msg = chk.reason === 'expired' ? 'Undo ka 24 ghanta khatam ho gaya — ab undo nahi ho sakta.'
+          : chk.reason === 'already reversed' ? 'Ye receipt pehle hi undo ho chuki hai.'
+          : 'Undo nahi ho sakta (' + chk.reason + ').';
+        clearTimer();
+        draft = null;
+        state = 'CANCELLED';
+        setStatus(msg, 'err');
+        presentNext();
+        emit();
+        return { ok: false, reason: chk.reason };
+      }
+      // Receipt candidate or balance changed since the preview: show the
+      // updated preview and require a fresh confirmation, do not save.
+      if (chk.candidate !== draft.candidateReceipt || chk.after !== draft.balanceAfter) {
+        draft.candidateReceipt = chk.candidate;
+        draft.balanceBefore = chk.before;
+        draft.balanceAfter = chk.after;
+        issueReadback();
+        return { ok: false, reason: 'preview updated' };
+      }
+      var next = JSON.parse(JSON.stringify(ledger));
+      var rid = receiptId(next.nextReceiptNum);
+      next.events.push({
+        type: 'REVERSAL', customer_id: draft.customerId,
+        signed_delta_paise: -chk.event.signed_delta_paise,
+        balance_before: chk.before, balance_after: chk.after,
+        receipt_id: rid, original_receipt_id: draft.originalReceiptId,
+        timestamp_ms: clock.now(),
+        timestamp: new Date(clock.now()).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+      });
+      next.nextReceiptNum += 1;
+      var saved = persist(next);
+      if (!saved.ok) {
+        setStatus('Save nahi ho paya (' + saved.error + '). Draft khula hai — dobara confirm karo.', 'err');
+        startConfirmTimer(true); // keep the one-reminder budget
+        return { ok: false, reason: 'storage failed' };
+      }
+      var text = 'Saved. ' + rid + ' (undo of ' + draft.originalReceiptId + ').';
+      state = 'SAVED';
+      draft = null;
+      setStatus(text, 'ok');
+      speak(text, function () {});
+      presentNext();
+      emit();
+      return { ok: true, receipt: rid };
+    }
+    function cancelDraft() {
+      if (readOnly) { setStatus('Read-only tab — ledger sirf main tab mein badal sakta hai.', 'err'); emit(); return; }
+      if (!draft && !clarify && pendingOps.length === 0) {
+        state = 'IDLE';
+        setStatus('Kuch cancel karne ko nahi hai.', '');
+        emit();
+        return;
+      }
+      cancelDraftInternal('Draft cancel ho gaya. Kuch save nahi hua.');
+    }
+    function requestUndo(receiptId) {
+      if (readOnly) { setStatus('Read-only tab — ledger sirf main tab mein badal sakta hai.', 'err'); emit(); return { ok: false, reason: 'read-only' }; }
+      if (draft && draft.kind === 'change') {
+        setStatus('Pehle khula draft confirm ya cancel karo, phir Undo kholo.', 'err');
+        emit();
+        return { ok: false, reason: 'draft open' };
+      }
+      var chk = undoPreview(ledger, receiptId, clock.now());
+      if (!chk.ok) {
+        setStatus('Undo nahi ho sakta: ' + chk.reason + '.', 'err');
+        emit();
+        return { ok: false, reason: chk.reason };
+      }
+      var ev = chk.event;
+      draft = {
+        kind: 'undo', action: 'UNDO', customerId: ev.customer_id,
+        amountPaise: -ev.signed_delta_paise,
+        originalReceiptId: receiptId,
+        balanceBefore: chk.before, balanceAfter: chk.after,
+        candidateReceipt: chk.candidate, readbackValid: false, audit: null
+      };
+      issueReadback();
+      return { ok: true };
+    }
+
+    /* ----- transcript entry ----- */
+    function isBareNahi(norm) {
+      return norm === 'nahi' || norm === 'cancel' || norm === 'nahi nahi' ||
+             norm === 'cancel karo' || norm === 'radd karo';
+    }
+    function isConfirm(norm) {
+      // Whole-word / boundary matching only: "hazaar rupay" must never
+      // confirm a draft (the old prefix match on "ha" did exactly that).
+      for (var i = 0; i < CONFIRM_WORDS.length; i++) {
+        var w = CONFIRM_WORDS[i];
+        if (norm === w || norm.indexOf(w + ' ') === 0 || norm.indexOf(w + ',') === 0) return true;
+      }
+      return false;
+    }
+    function handleTranscript(text, confidence) {
+      if (readOnly) { setStatus('Read-only tab — ledger sirf main tab mein badal sakta hai.', 'err'); emit(); return api; }
+      heardText = String(text || '');
+      // A result arriving while LISTENING returns to the prior state
+      // first (V18: return there on result, process it, resume timer).
+      if (state === 'LISTENING') exitListening();
+      var norm = normaliseTranscript(text);
+      if (state === 'AWAIT_CONFIRMATION') {
+        if (isBareNahi(norm)) { cancelDraft(); return api; }
+        var piv = splitPivot(norm);
+        var correction = piv.hadPivot && piv.correction !== '';
+        if (correction && draft.kind === 'change' &&
+            (draft.action === 'ADD_CREDIT' || draft.action === 'RECORD_REPAYMENT')) {
+          // "Nahi, AMOUNT" — correct the draft, void the readback, re-read.
+          var nums = extractNumbers(piv.correction);
+          if (nums.length > 0) {
+            var newPaise = nums[nums.length - 1].value * 100;
+            var oldPaise = draft.amountPaise;
+            audit = { from: Math.round(oldPaise / 100), to: Math.round(newPaise / 100) };
+            draft.amountPaise = newPaise;
+            draft.balanceAfter = draft.balanceBefore +
+              (draft.action === 'RECORD_REPAYMENT' ? -newPaise : newPaise);
+            if (draft.action === 'RECORD_REPAYMENT' && draft.balanceAfter < 0) {
+              setStatus('Balance sirf ' + fmtPaise(draft.balanceBefore) + ' hai — ' +
+                fmtPaise(newPaise) + ' jama nahi ho sakta. Koi aur amount bolo.', 'err');
+              clearTimer(); // leaving AWAIT_CONFIRMATION ends the old timer
+              clarify = { field: 'amount', op: draft.op, question: 'Kitna jama karna hai?', options: [] };
+              state = 'CLARIFYING';
+              emit();
+              return api;
+            }
+            clearTimer();
+            issueReadback();
+            return api;
+          }
+        }
+        if (correction && draft.kind !== 'change') {
+          setStatus('Undo preview mein amount badla nahi ja sakta — cancel karke dobara kholo.', 'err');
+          emit();
+          return api;
+        }
+        if (isConfirm(norm)) { confirm(); return api; }
+        // Other input in AWAIT_CONFIRMATION: repeat the readback, restart timer.
+        // The timer starts at readback-end (or at display if there is no
+        // speech), mirroring issueReadback — never at speech start.
+        setStatus(draft.readbackText, '');
+        speak(draft.readbackText, function () { startConfirmTimer(); });
+        if (!speakFn) startConfirmTimer();
+        emit();
+        return api;
+      }
+      if (state === 'CLARIFYING') {
+        if (isBareNahi(norm)) { cancelDraft(); return api; }
+        return answerClarify(norm, text, confidence);
+      }
+      // IDLE / LISTENING / SAVED / CANCELLED: fresh parse.
+      // A new utterance starts a new bundle: carry-over from the last
+      // bundle must not leak into it (processOp re-derives it per bundle).
+      pauseTimer();
+      lastCustomerId = null;
+      var parsed = parseTranscript(ledger, text, confidence == null ? 0 : confidence);
+      audit = parsed.audit;
+      if (parsed.ops.length === 0) {
+        setStatus(parsed.barePivot
+          ? 'Nahi bola gaya — kuch save nahi hua. Kya karna hai — udhaar jodna, jama karna, ya balance dekhna?'
+          : 'Samajh nahi aaya — udhaar jodna, jama karna, ya balance dekhna?', 'err');
+        emit();
+        return api;
+      }
+      var first = parsed.ops[0];
+      first._audit = parsed.audit;
+      pendingOps = parsed.ops.slice(1);
+      processOp(first);
+      return api;
+    }
+    function answerClarify(norm, rawText, confidence) {
+      if (!clarify) { state = 'IDLE'; emit(); return api; }
+      var op = clarify.op;
+      if (clarify.field === 'lowconf') {
+        // Low-confidence ops are completed by the labelled typed form,
+        // not by another voice guess: repeat the instruction.
+        setStatus(clarify.question, 'err');
+        emit();
+        return api;
+      }
+      if (clarify.field === 'customer') {
+        // Collect every matching option first: on ties, ask, never pick.
+        // Answering the disambiguation with the tied name ("Ramesh")
+        // matches both Rameshes and must repeat the question.
+        var matches = [];
+        for (var i = 0; i < clarify.options.length; i++) {
+          var opt = clarify.options[i];
+          var c = findCustomer(ledger, opt.id);
+          if (!c) continue;
+          var first = c.name.split(' ')[0].toLowerCase();
+          var last = (c.name.split(' ')[1] || '').toLowerCase();
+          if (norm.indexOf(c.name.toLowerCase()) !== -1 ||
+              norm === first || norm === last || norm.indexOf(last) !== -1) {
+            matches.push(c);
+          }
+        }
+        if (matches.length === 1) {
+          var chosen = matches[0];
+          op.customerId = chosen.id;
+          lastCustomerId = chosen.id;
+          op.need = null;
+          op.options = null;
+          clarify = null;
+          processOp(op);
+          return api;
+        }
+        setStatus(matches.length > 1
+          ? 'Dono ka pehla naam ek hai — poora naam bolo: Ramesh Sharma ya Ramesh Verma?'
+          : clarify.question, 'err');
+        emit();
+        return api;
+      }
+      if (clarify.field === 'amount' || clarify.field === 'unitprice') {
+        var nums = extractNumbers(norm);
+        if (nums.length === 0) {
+          setStatus('Amount samajh nahi aaya — number bolo ya typed amount bharo.', 'err');
+          emit();
+          return api;
+        }
+        var paise = nums[nums.length - 1].value * 100;
+        if (clarify.field === 'unitprice') {
+          op.unitPaise = paise;
+          op.amountPaise = (op.qty || 0) * paise;
+          op.need = null;
+          clarify = null;
+          processOp(op);
+          return api;
+        }
+        op.amountPaise = paise;
+        op.need = null;
+        clarify = null;
+        if (draft && draft.overpayment) {
+          // Overpayment correction: rebuild the draft with the new amount.
+          draft.amountPaise = paise;
+          draft.balanceAfter = draft.balanceBefore - paise;
+          draft.overpayment = false;
+          if (draft.balanceAfter < 0) {
+            setStatus('Balance sirf ' + fmtPaise(draft.balanceBefore) + ' hai. Koi aur amount bolo.', 'err');
+            clarify = { field: 'amount', op: op, question: 'Kitna jama karna hai?', options: [] };
+            state = 'CLARIFYING';
+            emit();
+            return api;
+          }
+          clearTimer();
+          issueReadback();
+          return api;
+        }
+        processOp(op);
+        return api;
+      }
+      if (clarify.field === 'direction' || clarify.field === 'action') {
+        var acts = detectAction(norm);
+        if (clarify.field === 'direction') {
+          if (acts.credit && !acts.repay) { op.action = 'ADD_CREDIT'; }
+          else if (acts.repay && !acts.credit) { op.action = 'RECORD_REPAYMENT'; }
+          else { setStatus(clarify.question, 'err'); emit(); return api; }
+          op.need = null;
+          clarify = null;
+          processOp(op);
+          return api;
+        }
+        if (norm.indexOf('balance') !== -1) { op.action = 'GET_BALANCE'; }
+        else if (acts.repay && !acts.credit) { op.action = 'RECORD_REPAYMENT'; }
+        else if (acts.credit && !acts.repay) { op.action = 'ADD_CREDIT'; }
+        else { setStatus(clarify.question, 'err'); emit(); return api; }
+        op.need = null;
+        clarify = null;
+        processOp(op);
+        return api;
+      }
+      clarify = null;
+      state = 'IDLE';
+      emit();
+      return api;
+    }
+
+    /* ----- typed input ----- */
+    function handleTyped(fields) {
+      if (readOnly) { setStatus('Read-only tab.', 'err'); emit(); return api; }
+      fields = fields || {};
+      // A typed submit can complete a clarification (the sanctioned
+      // fallback when speech fails): remember that, so the fresh-op path
+      // below preserves the spoken bundle instead of wiping it.
+      var wasClarifying = (state === 'CLARIFYING' && clarify);
+      if (state === 'CLARIFYING' && clarify && clarify.field === 'lowconf') {
+        // The typed form completes the low-confidence op at confidence
+        // 1.0: clear the lowconf clarify and fall through to the normal
+        // typed path (the UI pre-fills the form from the heard op).
+        clarify = null;
+        state = 'IDLE';
+      }
+      if (state === 'CLARIFYING' && clarify &&
+          (clarify.field === 'amount' || clarify.field === 'unitprice')) {
+        var paise = parseRupeesToPaise(fields.amount);
+        if (paise === null || paise <= 0) {
+          setStatus('Sahi amount bharo (₹ mein, e.g. 150).', 'err');
+          emit();
+          return api;
+        }
+        var norm = String(paise / 100);
+        return answerClarify(norm, norm, 1.0);
+      }
+      if (state === 'AWAIT_CONFIRMATION' && draft && fields.amount !== undefined &&
+          fields.amount !== '' && fields.amount !== null) {
+        // Typed field edit voids the readback and requires a fresh one.
+        var p = parseRupeesToPaise(fields.amount);
+        if (p === null || p <= 0) {
+          setStatus('Sahi amount bharo.', 'err');
+          emit();
+          return api;
+        }
+        if (draft.kind === 'undo') {
+          setStatus('Undo preview ka amount badla nahi ja sakta — cancel karke dobara kholo.', 'err');
+          emit();
+          return api;
+        }
+        if (draft.action === 'SALE') {
+          setStatus('Sale ka amount qty × price se banta hai — amount yahan se nahi badalta.', 'err');
+          emit();
+          return api;
+        }
+        // Check overpayment BEFORE assigning: a rejected amount must
+        // never sit on the draft with a stale valid readback.
+        clearTimer();
+        var newAfter = draft.balanceBefore +
+          (draft.action === 'RECORD_REPAYMENT' ? -p : p);
+        if (draft.action === 'RECORD_REPAYMENT' && newAfter < 0) {
+          draft.readbackValid = false;
+          clarify = { field: 'amount', op: draft.op,
+            question: 'Balance sirf ' + fmtPaise(draft.balanceBefore) + ' hai. Kitna jama karna hai?',
+            options: [] };
+          state = 'CLARIFYING';
+          setStatus('Balance sirf ' + fmtPaise(draft.balanceBefore) + ' hai — ' +
+            fmtPaise(p) + ' jama nahi ho sakta. Koi aur amount bolo.', 'err');
+          emit();
+          return api;
+        }
+        draft.amountPaise = p;
+        draft.balanceAfter = newAfter;
+        issueReadback();
+        return api;
+      }
+      if (state === 'AWAIT_CONFIRMATION' && draft) {
+        // Typed submit with no amount while a draft is open: refuse
+        // instead of silently replacing the open draft.
+        setStatus('Draft khula hai — pehle confirm ya cancel karo, ya amount badlo.', 'err');
+        emit();
+        return api;
+      }
+      var customerId = fields.customerId || (fields.customer && fields.customer.id);
+      var action = fields.action;
+      var amountPaise = parseRupeesToPaise(fields.amount);
+      if (!customerId || !findCustomer(ledger, customerId)) {
+        setStatus('Customer chuno.', 'err');
+        emit();
+        return api;
+      }
+      if (action === 'GET_BALANCE') {
+        if (wasClarifying) clarify = null; // typed submit resolved it
+        answerBalance(customerId); return api;
+      }
+      if (action !== 'ADD_CREDIT' && action !== 'RECORD_REPAYMENT') {
+        setStatus('Action chuno.', 'err');
+        emit();
+        return api;
+      }
+      if (amountPaise === null || amountPaise <= 0) {
+        // Missing amount: ask by labelled-typed input (V18 <0.7 / missing rule).
+        clarify = { field: 'amount', op: { action: action, customerId: customerId },
+          question: 'Amount kitna hai? (typed amount bharo)', options: [] };
+        state = 'CLARIFYING';
+        setStatus(clarify.question, '');
+        emit();
+        return api;
+      }
+      var op = { action: action, customerId: customerId, amountPaise: amountPaise,
+                 seg: 'typed', confidence: 1.0 };
+      if (wasClarifying) {
+        // The typed submit resolved the open clarification: clear the
+        // stale question and keep the rest of the spoken bundle, so
+        // presentNext() presents it after this op confirms.
+        clarify = null;
+      } else {
+        pendingOps = [];
+      }
+      processOp(op);
+      return api;
+    }
+    function editDraftAmount(amountText) {
+      return handleTyped({ amount: amountText });
+    }
+
+    /* ----- reset ----- */
+    function reset() {
+      if (readOnly) { setStatus('Read-only tab — ledger sirf main tab mein badal sakta hai.', 'err'); emit(); return api; }
+      clearTimer();
+      try { storage.removeItem(LEDGER_KEY); } catch (e) { /* ignore */ }
+      ledger = freshLedger();
+      try { saveLedger(storage, ledger); } catch (e) { /* ignore */ }
+      draft = null;
+      pendingOps = [];
+      clarify = null;
+      audit = null;
+      heardText = '';
+      lastCustomerId = null;
+      spokenLog = [];
+      state = 'IDLE';
+      setStatus('Ledger reset. Demo data ready: 4 customers, receipts from R-1042.', 'ok');
+      emit();
+      return api;
+    }
+
+    /* ----- LISTENING state (V18 push-to-talk) ----- */
+    var priorState = null;
+    function enterListening() {
+      if (state === 'LISTENING') return priorState;
+      priorState = state;
+      if (state === 'AWAIT_CONFIRMATION') pauseTimer();
+      state = 'LISTENING';
+      emit();
+      return priorState;
+    }
+    function exitListening() {
+      if (state !== 'LISTENING') return;
+      state = priorState || 'IDLE';
+      priorState = null;
+      if (state === 'AWAIT_CONFIRMATION' && draft) resumeTimer();
+      emit();
+    }
+
+    var api = {
+      handleTranscript: handleTranscript,
+      handleTyped: handleTyped,
+      editDraftAmount: editDraftAmount,
+      confirm: confirm,
+      cancelDraft: cancelDraft,
+      requestUndo: requestUndo,
+      reset: reset,
+      enterListening: enterListening,
+      exitListening: exitListening,
+      selectClarification: function (id) {
+        if (readOnly) return api;
+        if (id === '__cancel') { cancelDraft(); return api; }
+        if (!clarify) return api;
+        var norm = '';
+        if (clarify.field === 'customer') {
+          var c = findCustomer(ledger, id);
+          norm = c ? c.name.toLowerCase() : id.toLowerCase();
+        } else {
+          norm = String(id).toLowerCase();
+          if (id === 'ADD_CREDIT') norm = 'udhaar jodo';
+          if (id === 'RECORD_REPAYMENT') norm = 'jama karo';
+          if (id === 'GET_BALANCE') norm = 'balance';
+        }
+        return answerClarify(norm, norm, 1.0);
+      },
+      getState: function () { return state; },
+      getDraft: function () { return draft; },
+      getClarify: function () { return clarify; },
+      getLedger: function () { return ledger; },
+      getEvents: function () { return ledger.events; },
+      getBalance: function (id) { return balanceOf(ledger, id); },
+      getCustomers: function () { return ledger.customers; },
+      getStatus: function () { return { text: statusText, kind: statusKind }; },
+      getHeard: function () { return heardText; },
+      getAudit: function () { return audit; },
+      getSpoken: function () { return spokenLog.slice(); },
+      isReadOnly: function () { return readOnly; },
+      setReadOnly: setReadOnly,
+      _parse: function (text, conf) { return parseTranscript(ledger, text, conf); },
+      _isUndoEligible: function (rid, nowMs) { return isUndoEligible(ledger, rid, nowMs); }
+    };
+    claimLock();
+    emit();
+    return api;
+  }
+
+  return {
+    createApp: createApp,
+    parseRupeesToPaise: parseRupeesToPaise,
+    fmtPaise: fmtPaise,
+    normaliseTranscript: normaliseTranscript,
+    wordsToNumber: wordsToNumber,
+    isUndoEligible: isUndoEligible,
+    LEDGER_KEY: LEDGER_KEY,
+    SEEDS: SEEDS
+  };
+})();
+
+  /* ================= UI layer (browser only) ================= */
+  // Wired to the ACTUAL markup ids (kebab-case). Every id in the list
+  // below exists in the markup above; the harness's UI smoke check
+  // enforces that on every run, so this class of breakage can never
+  // ship green again.
+  (function () {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    var $ = function (id) { return document.getElementById(id); };
+    var els = {};
+    ['readonly-banner', 'mic-btn', 'mic-state', 'status', 'heard', 'audit',
+     'draft-card', 'draft-title', 'draft-body', 'draft-actions',
+     'clarify-card', 'clarify-body', 'clarify-actions',
+     'ledger-table', 'events-list', 'events-empty',
+     'typed-form', 'typed-customer', 'typed-action', 'typed-amount', 'typed-cancel',
+     'reset-btn', 'reset-confirm', 'reset-yes', 'reset-no', 'storage-note'
+    ].forEach(function (id) { els[id] = $(id); });
+    // The ledger tbody and the typed form's submit button live inside
+    // their parents.
+    var ledgerBody = els['ledger-table'] ? els['ledger-table'].querySelector('tbody') : null;
+    var typedSubmit = els['typed-form'] ? els['typed-form'].querySelector('button[type=submit]') : null;
+
+    var recognition = null;
+    var listening = false;
+    var silenceTimer = null;
+    var hindiVoice = null;
+
+    function pickHindiVoice() {
+      if (!('speechSynthesis' in window)) return;
+      var voices = window.speechSynthesis.getVoices();
+      for (var i = 0; i < voices.length; i++) {
+        if (voices[i].lang && voices[i].lang.toLowerCase().indexOf('hi') === 0) { hindiVoice = voices[i]; return; }
+      }
+      hindiVoice = null;
+    }
+    if ('speechSynthesis' in window) {
+      pickHindiVoice();
+      window.speechSynthesis.onvoiceschanged = pickHindiVoice;
+    }
+    function speak(text, onEnd) {
+      stopListening();
+      if (!('speechSynthesis' in window)) { if (onEnd) onEnd(); return; }
+      try {
+        window.speechSynthesis.cancel();
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = 'hi-IN';
+        if (hindiVoice) u.voice = hindiVoice;
+        u.rate = 1.0;
+        var done = false;
+        var finish = function () { if (!done) { done = true; if (onEnd) onEnd(); } };
+        u.onend = finish;
+        u.onerror = finish;
+        window.speechSynthesis.speak(u);
+        // Safety: if the utterance never fires, do not block the timer forever.
+        setTimeout(finish, Math.max(4000, text.length * 120));
+      } catch (e) { if (onEnd) onEnd(); }
+    }
+
+    function stopListening() {
+      if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+      if (recognition && listening) {
+        try { recognition.stop(); } catch (e) { /* already stopped */ }
+      }
+      listening = false;
+      if (app) app.exitListening();
+      if (els['mic-btn']) {
+        els['mic-btn'].classList.remove('listening');
+        els['mic-btn'].setAttribute('aria-pressed', 'false');
+      }
+      if (els['mic-state']) els['mic-state'].textContent = 'Tap the mic and speak (Hindi / Hinglish).';
+    }
+    function startListening() {
+      if (!recognition) {
+        setStatusText('Is browser mein voice recognition nahi hai. Typed input use karo.', 'err');
+        return;
+      }
+      if (app.isReadOnly()) {
+        setStatusText('Read-only tab — ledger sirf main tab mein badal sakta hai.', 'err');
+        return;
+      }
+      try {
+        app.enterListening();
+        recognition.start();
+        listening = true;
+        if (els['mic-state']) els['mic-state'].textContent = 'Listening… bolo, phir ruko.';
+        if (els['mic-btn']) {
+          els['mic-btn'].classList.add('listening');
+          els['mic-btn'].setAttribute('aria-pressed', 'true');
+        }
+      } catch (e) {
+        app.exitListening();
+        setStatusText('Mic start nahi ho paya. Dobara try karo.', 'err');
+      }
+    }
+    function setStatusText(text, kind) {
+      if (!els.status) return;
+      els.status.textContent = text;
+      els.status.className = 'status' + (kind === 'err' ? ' err' : kind === 'ok' ? ' ok' : '');
+    }
+
+    var app = null;
+
+    function makeButton(label, cls, onClick) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = cls || '';
+      b.textContent = label;
+      b.addEventListener('click', onClick);
+      return b;
+    }
+
+    function render(a) {
+      var st = a.getState();
+      var draft = a.getDraft();
+      var clarify = a.getClarify();
+      var status = a.getStatus();
+      setStatusText(status.text, status.kind);
+      if (els.heard) els.heard.textContent = a.getHeard() ? 'Suna: "' + a.getHeard() + '"' : '';
+
+      var audit = a.getAudit();
+      if (els.audit) {
+        if (audit && audit.from != null && audit.to != null) {
+          els.audit.style.display = '';
+          els.audit.textContent = 'Self-correction: ₹' + audit.from + ' -> ₹' + audit.to;
+        } else { els.audit.style.display = 'none'; els.audit.textContent = ''; }
+      }
+      if (els['readonly-banner']) els['readonly-banner'].style.display = a.isReadOnly() ? '' : 'none';
+
+      // Draft card: change drafts and undo drafts share it. The buttons
+      // are rebuilt on every render, so they always match the open draft.
+      var showDraft = !!draft;
+      if (els['draft-card']) els['draft-card'].hidden = !showDraft;
+      if (showDraft) {
+        if (els['draft-title']) els['draft-title'].textContent =
+          draft.kind === 'undo' ? 'Undo preview — nothing saved yet' : 'Draft — nothing saved yet';
+        if (els['draft-body']) {
+          els['draft-body'].textContent = '';
+          var p1 = document.createElement('p');
+          p1.textContent = draft.readbackText || '';
+          els['draft-body'].appendChild(p1);
+          var cust = a.getCustomers().filter(function (c) { return c.id === draft.customerId; })[0];
+          var p2 = document.createElement('p');
+          p2.className = 'muted';
+          p2.textContent = (cust ? cust.name : '') + ' · Balance ' +
+            BolKeKaam.fmtPaise(draft.balanceBefore) + ' → ' + BolKeKaam.fmtPaise(draft.balanceAfter) +
+            (audit && audit.from != null ? ' · Self-correction ₹' + audit.from + ' -> ₹' + audit.to : '');
+          els['draft-body'].appendChild(p2);
+        }
+        if (els['draft-actions']) {
+          els['draft-actions'].textContent = '';
+          if (draft.kind === 'undo') {
+            els['draft-actions'].appendChild(makeButton('Confirm Undo', 'primary', function () { app.confirm(); }));
+            els['draft-actions'].appendChild(makeButton('Dismiss', '', function () { app.cancelDraft(); }));
+          } else {
+            els['draft-actions'].appendChild(makeButton('Confirm', 'primary', function () { app.confirm(); }));
+            els['draft-actions'].appendChild(makeButton('Cancel', '', function () { app.cancelDraft(); }));
+          }
+        }
+      }
+
+      // Clarify card.
+      if (els['clarify-card']) els['clarify-card'].hidden = !clarify;
+      if (clarify) {
+        if (els['clarify-body']) els['clarify-body'].textContent = clarify.question;
+        if (els['clarify-actions']) {
+          els['clarify-actions'].textContent = '';
+          (clarify.options || []).forEach(function (opt) {
+            els['clarify-actions'].appendChild(makeButton(opt.label, 'option-btn', function () { app.selectClarification(opt.id); }));
+          });
+          if (clarify.field === 'lowconf') {
+            // Low-confidence ops finish in the typed form; pre-fill it
+            // from the heard op and offer a cancel.
+            var op = clarify.op || {};
+            if (els['typed-customer'] && op.customerId) els['typed-customer'].value = op.customerId;
+            if (els['typed-action'] && op.action &&
+                (op.action === 'ADD_CREDIT' || op.action === 'RECORD_REPAYMENT' || op.action === 'GET_BALANCE')) {
+              els['typed-action'].value = op.action;
+            }
+            if (els['typed-amount'] && op.amountPaise != null) els['typed-amount'].value = String(Math.round(op.amountPaise / 100));
+            els['clarify-actions'].appendChild(makeButton('Cancel', '', function () { app.selectClarification('__cancel'); }));
+          }
+        }
+      }
+
+      // Ledger table.
+      var ledger = a.getLedger();
+      if (ledgerBody) {
+        ledgerBody.textContent = '';
+        ledger.customers.forEach(function (c) {
+          var tr = document.createElement('tr');
+          var td1 = document.createElement('td'); td1.textContent = c.name + (c.father ? ' (' + c.father + ')' : '');
+          var td2 = document.createElement('td'); td2.textContent = BolKeKaam.fmtPaise(a.getBalance(c.id));
+          var td3 = document.createElement('td');
+          var last = null;
+          for (var i = ledger.events.length - 1; i >= 0; i--) {
+            if (ledger.events[i].customer_id === c.id) { last = ledger.events[i]; break; }
+          }
+          td3.textContent = last ? last.receipt_id : '—';
+          tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+          ledgerBody.appendChild(tr);
+        });
+      }
+
+      // Receipts list (newest first) with Undo buttons where eligible.
+      if (els['events-list']) {
+        els['events-list'].textContent = '';
+        var evs = ledger.events.slice().reverse();
+        evs.forEach(function (ev) {
+          var li = document.createElement('li');
+          var cust = ledger.customers.filter(function (c) { return c.id === ev.customer_id; })[0];
+          var sign = ev.signed_delta_paise >= 0 ? '+' : '−';
+          li.textContent = ev.receipt_id + ' · ' + (cust ? cust.name : ev.customer_id) + ' · ' +
+            sign + BolKeKaam.fmtPaise(Math.abs(ev.signed_delta_paise)) + ' · Balance ' +
+            BolKeKaam.fmtPaise(ev.balance_after) +
+            (ev.type === 'REVERSAL' ? ' (undo of ' + ev.original_receipt_id + ')' : '') +
+            (ev.qty ? ' · ' + ev.qty + ' packet × ' + BolKeKaam.fmtPaise(ev.unit_paise) : '') +
+            ' · ' + (ev.timestamp || '');
+          if (ev.type === 'TRANSACTION') {
+            var chk = a._isUndoEligible(ev.receipt_id, Date.now());
+            if (chk.ok) {
+              var ub = makeButton('Undo', 'undo-btn', function () { app.requestUndo(ev.receipt_id); });
+              li.appendChild(document.createTextNode(' '));
+              li.appendChild(ub);
+            }
+          }
+          els['events-list'].appendChild(li);
+        });
+        if (els['events-empty']) els['events-empty'].style.display = evs.length ? 'none' : '';
+      }
+
+      // Mic button state.
+      if (els['mic-btn']) {
+        els['mic-btn'].disabled = a.isReadOnly();
+        if (!listening && els['mic-state']) els['mic-state'].textContent = st === 'LISTENING' ? 'Listening…' : 'Tap the mic and speak (Hindi / Hinglish).';
+        if (!listening) els['mic-btn'].setAttribute('aria-pressed', 'false');
+      }
+      if (typedSubmit) typedSubmit.disabled = a.isReadOnly();
+    }
+
+    function buildApp() {
+      var channelFactory = null;
+      if (typeof BroadcastChannel !== 'undefined') {
+        channelFactory = function (name) {
+          var ch = new BroadcastChannel(name);
+          return { postMessage: function (m) { ch.postMessage(m); },
+                   onmessage: null,
+                   set onmessage(fn) { ch.onmessage = function (e) { fn(e.data); }; } };
+        };
+      }
+      app = BolKeKaam.createApp({
+        speak: speak,
+        onUpdate: render,
+        channelFactory: channelFactory
+      });
+      window.BolKeKaamApp = app;
+    }
+
+    function bindEvents() {
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        recognition = new SR();
+        recognition.lang = 'hi-IN';
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.continuous = false;
+        recognition.onresult = function (e) {
+          var finalText = '', interim = '';
+          for (var i = e.resultIndex; i < e.results.length; i++) {
+            if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
+            else interim += e.results[i][0].transcript;
+          }
+          if (interim && els.heard) els.heard.textContent = 'Suna: "' + interim + '"…';
+          // 3s of silence stops listening (V18).
+          if (silenceTimer) clearTimeout(silenceTimer);
+          silenceTimer = setTimeout(function () { stopListening(); }, 3000);
+          if (finalText) {
+            var conf = e.results[e.results.length - 1][0].confidence;
+            stopListening();
+            // Missing/unavailable confidence counts as 0 (V18), never 0.9.
+            app.handleTranscript(finalText, typeof conf === 'number' ? conf : 0);
+          }
+        };
+        recognition.onend = function () { stopListening(); };
+        recognition.onerror = function (e) {
+          stopListening();
+          var msg = 'Voice sun nahi paya';
+          if (e && e.error === 'not-allowed') msg = 'Mic permission nahi mili — browser settings mein mic allow karo, ya typed input use karo.';
+          else if (e && e.error === 'no-speech') msg = 'Kuch sunai nahi diya — dobara bolo ya typed input use karo.';
+          else if (e && e.error === 'network') msg = 'Voice service network error — typed input use karo.';
+          setStatusText(msg, 'err');
+          render(app);
+        };
+      } else {
+        setStatusText('Is browser mein voice recognition nahi hai — typed input use karo.', 'err');
+        if (els['mic-btn']) els['mic-btn'].disabled = true;
+      }
+
+      if (els['mic-btn']) els['mic-btn'].addEventListener('click', function () {
+        if (listening) stopListening(); else startListening();
+      });
+      if (els['typed-form']) els['typed-form'].addEventListener('submit', function (e) {
+        e.preventDefault();
+        app.handleTyped({
+          customerId: els['typed-customer'].value,
+          action: els['typed-action'].value,
+          amount: els['typed-amount'].value
+        });
+        if (els['typed-amount']) els['typed-amount'].value = '';
+      });
+      if (els['typed-cancel']) els['typed-cancel'].addEventListener('click', function () { app.cancelDraft(); });
+      if (els['reset-btn']) els['reset-btn'].addEventListener('click', function () {
+        if (els['reset-confirm']) els['reset-confirm'].hidden = false;
+      });
+      if (els['reset-yes']) els['reset-yes'].addEventListener('click', function () {
+        if (els['reset-confirm']) els['reset-confirm'].hidden = true;
+        app.reset();
+      });
+      if (els['reset-no']) els['reset-no'].addEventListener('click', function () {
+        if (els['reset-confirm']) els['reset-confirm'].hidden = true;
+      });
+      // Populate the typed customer dropdown from the ledger seeds.
+      if (els['typed-customer']) {
+        BolKeKaam.SEEDS.forEach(function (s) {
+          var o = document.createElement('option');
+          o.value = s.id; o.textContent = s.name;
+          els['typed-customer'].appendChild(o);
+        });
+      }
+    }
+
+    function boot() {
+      buildApp();
+      bindEvents();
+      render(app);
+      if (els['storage-note']) els['storage-note'].textContent = 'Data is stored only in this browser (localStorage). No server, no network calls.';
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
+  })();
+
+  globalThis.BolKeKaam = BolKeKaam;
+</script>
+</body>
+</html>
